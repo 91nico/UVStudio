@@ -1,0 +1,61 @@
+name: Windows-Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Abhängigkeiten installieren
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Import-Test
+        run: python -c "import uvstudio.core.unwrap, uvstudio.core.io, uvstudio.ai.classifier, uvstudio.ui.main_window; print('ok')"
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+      - name: App bauen (PyInstaller)
+        run: >
+          pyinstaller --noconfirm --clean --windowed --onedir --name UVStudio
+          --icon uvstudio/resources/icon.ico
+          --add-data "uvstudio/blender_scripts;uvstudio/blender_scripts"
+          --add-data "uvstudio/resources;uvstudio/resources"
+          --collect-all xatlas --collect-all ufbx --collect-all onnxruntime --collect-all tokenizers
+          --hidden-import OpenGL.platform.win32 --hidden-import scipy.sparse.csgraph
+          main.py
+
+      - name: Installer bauen (Inno Setup)
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\UVStudio.iss
+
+      - name: Portable ZIP
+        run: Compress-Archive -Path dist\UVStudio -DestinationPath dist_installer\UVStudio-Portable.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UVStudio-Windows
+          path: dist_installer/*
+
+      - name: Release veröffentlichen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: UV Studio 1.0.${{ github.run_number }}
+          files: |
+            dist_installer/UVStudio-Setup.exe
+            dist_installer/UVStudio-Portable.zip
